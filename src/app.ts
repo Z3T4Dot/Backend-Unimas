@@ -6,7 +6,6 @@ import { notFound, errorHandler } from "./middleware/error";
 
 export const app = express();
 
-app.use(cors());
 app.use(express.json());
 app.use(requestLogger);
 

@@ -3,7 +3,7 @@ import { env } from "./config/env";
 import cors from "cors";
 
 app.use(cors({
-  origin: (process.env.CORS_ORIGINS || "http://localhost:5173").split(","),
+  origin: (process.env.CORS_ORIGINS || "https://frontend-unimas-production.up.railway.app").split(","),
   credentials: true,
   methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization", "api-key"],
