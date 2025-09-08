@@ -259,13 +259,13 @@ export const dailySchedulesCtrl = async (req: Request, res: Response) => {
     let hours: Array<{
       specialist_id: string;
       weekday: number;
-      start_time: string;
-      end_time: string;
+      open_time: string;
+      close_time: string;
     }> = [];
     try {
       const hq = await supabase
         .from("business_hours")
-        .select("specialist_id, weekday, start_time, end_time")
+        .select("specialist_id, weekday, open_time, close_time")
         .eq("weekday", weekday0to6);
 
       if (hq.error) {
@@ -308,7 +308,7 @@ export const dailySchedulesCtrl = async (req: Request, res: Response) => {
       // horas del técnico t
       const h = hours
         .filter((x) => x.specialist_id === t.id)
-        .map((x) => ({ start: x.start_time, end: x.end_time }));
+        .map((x) => ({ start: x.open_time, end: x.close_time }));
 
       // citas del día
       const items = (appts || [])
@@ -417,3 +417,171 @@ export const deleteSubtypeAdmin = asyncHandler(
     res.json({ ok: true });
   }
 );
+
+// Normaliza a 'HH:MM:SS'
+function toHHMMSS(raw: string): string {
+  if (!raw) return "";
+  let t = String(raw).trim().toLowerCase();
+
+  // Quitar sufijos localizados frecuentes
+  t = t
+    .replace(/\s*a\.?m\.?/g, "")
+    .replace(/\s*p\.?m\.?/g, "")
+    .trim();
+
+  // Si viene ISO
+  if (t.includes("t")) {
+    const d = new Date(t);
+    if (!Number.isNaN(+d)) {
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return `${hh}:${mm}:00`;
+    }
+  }
+
+  // 09:00 -> 09:00:00
+  if (/^\d{2}:\d{2}$/.test(t)) return `${t}:00`;
+  if (/^\d{2}:\d{2}:\d{2}$/.test(t)) return t;
+
+  // Último intento: parsear "9:00" a "09:00:00"
+  const m = t.match(/^(\d{1,2}):(\d{2})/);
+  if (m) {
+    const hh = String(Number(m[1])).padStart(2, "0");
+    const mm = m[2];
+    return `${hh}:${mm}:00`;
+  }
+  return "";
+}
+
+// Convierte weekday cliente -> DB (soporta 0..6 o 1..7)
+function normalizeWeekdayForDB(day: number, base: 0 | 1): number {
+  return base === 1 ? (day + 1 === 8 ? 1 : day + 1) : day; // si base=1: 0(dom) ->1; 6(sáb) ->7
+}
+
+// Deduce si la DB guarda 0..6 o 1..7
+async function detectWeekdayBase(): Promise<0 | 1> {
+  const { data, error } = await supabase
+    .from("business_hours")
+    .select("weekday")
+    .limit(1);
+  if (error || !data || data.length === 0) return 0; // por defecto 0..6
+  const wd = Number(data[0].weekday);
+  // si encontramos 0 o 6 parece 0..6; si 1 o 7 parece 1..7
+  if (wd === 0 || wd === 6) return 0;
+  if (wd === 1 || wd === 7) return 1;
+  return 0;
+}
+
+// GET /admin/working-hours/:techId
+export async function getWorkingHoursAdmin(req: Request, res: Response) {
+  try {
+    const techId = String(req.params.techId);
+    const role = (req as any).user?.role || "";
+    const userId = (req as any).user?.id;
+
+    if (role === "tecnico" && userId !== techId) {
+      return res.status(403).json({ ok: false, error: "Forbidden" });
+    }
+
+    const { data, error } = await supabase
+      .from("business_hours")
+      .select("id, weekday, open_time, close_time, active")
+      .eq("specialist_id", techId)
+      .order("weekday", { ascending: true })
+      .order("open_time", { ascending: true });
+
+    if (error) {
+      return res.status(500).json({ ok: false, error: error.message });
+    }
+
+    const weekly: Record<
+      string,
+      Array<{ id: number; start: string; end: string; active: boolean }>
+    > = {};
+    (data || []).forEach((r) => {
+      const key = String(r.weekday);
+      if (!weekly[key]) weekly[key] = [];
+      weekly[key].push({
+        id: r.id,
+        start: r.open_time, // 'HH:MM:SS'
+        end: r.close_time,
+        active: !!r.active,
+      });
+    });
+
+    return res.json({ ok: true, data: { weekly } });
+  } catch (e: any) {
+    return res
+      .status(500)
+      .json({ ok: false, error: e?.message || "Internal error" });
+  }
+}
+
+// PUT /admin/working-hours/:techId
+// body: { weekly: { "0":[{start,end,active?}], "1":[...], ... } }
+export async function saveWorkingHoursAdmin(req: Request, res: Response) {
+  try {
+    const techId = String(req.params.techId);
+    const role = (req as any).user?.role || "";
+    const userId = (req as any).user?.id;
+
+    if (role === "tecnico" && userId !== techId) {
+      return res.status(403).json({ ok: false, error: "Forbidden" });
+    }
+
+    const weekly = req.body?.weekly || {};
+    const detectedBase = await detectWeekdayBase(); // 0..6 o 1..7
+
+    const rows: Array<{
+      specialist_id: string;
+      weekday: number;
+      open_time: string;
+      close_time: string;
+      active: boolean;
+    }> = [];
+
+    for (const key of Object.keys(weekly)) {
+      const clientDay = Number(key); // 0..6 desde el editor
+      const weekday = normalizeWeekdayForDB(clientDay, detectedBase);
+
+      const slots = Array.isArray(weekly[key]) ? weekly[key] : [];
+      for (const s of slots) {
+        const start = toHHMMSS(String(s.start || ""));
+        const end = toHHMMSS(String(s.end || ""));
+        if (!start || !end) continue;
+        rows.push({
+          specialist_id: techId,
+          weekday,
+          open_time: start,
+          close_time: end,
+          active: s.active === false ? false : true,
+        });
+      }
+    }
+
+    // Reemplazo total del horario del especialista
+    const del = await supabase
+      .from("business_hours")
+      .delete()
+      .eq("specialist_id", techId);
+    if (del.error) {
+      return res.status(500).json({ ok: false, error: del.error.message });
+    }
+
+    if (rows.length > 0) {
+      const ins = await supabase
+        .from("business_hours")
+        .insert(rows)
+        .select("id");
+      if (ins.error) {
+        return res.status(500).json({ ok: false, error: ins.error.message });
+      }
+    }
+
+    return res.json({ ok: true });
+  } catch (e: any) {
+    return res
+      .status(500)
+      .json({ ok: false, error: e?.message || "Internal error" });
+  }
+}
