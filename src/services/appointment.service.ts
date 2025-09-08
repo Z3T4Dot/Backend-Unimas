@@ -1,5 +1,13 @@
 import { z } from "zod";
 import { supabase } from "./supabase.client";
+import { DateTime, Interval } from "luxon";
+
+// Normaliza '08:00', '08:00:00', '08:00:00+00' -> '08:00'
+function toHHMM(raw: unknown, fallback = "08:00") {
+  const s = String(raw ?? "");
+  const m = s.match(/^(\d{2}):(\d{2})/);
+  return m ? `${m[1]}:${m[2]}` : fallback;
+}
 
 const CreateSchema = z.object({
   client_id: z.string().uuid(),
@@ -14,23 +22,41 @@ const RescheduleSchema = z.object({
   new_starts_at: z.string().datetime(),
 });
 
-function addMinutes(d: Date, m: number) { return new Date(d.getTime() + m * 60000); }
+function addMinutes(d: Date, m: number) {
+  return new Date(d.getTime() + m * 60000);
+}
 const iso = (d: Date) => d.toISOString();
 
-export async function listAppointmentsSvc(params: { scope?: "mine" | "tech" | "all"; from?: string; to?: string; userId?: string }) {
-  let q = supabase.from("appointments").select("*, services(name, duration_min, price)").order("starts_at");
+export async function listAppointmentsSvc(params: {
+  scope?: "mine" | "tech" | "all";
+  from?: string;
+  to?: string;
+  userId?: string;
+}) {
+  let q = supabase
+    .from("appointments")
+    .select("*, services(name, duration_min, price)")
+    .order("starts_at");
   if (params.from) q = q.gte("starts_at", params.from);
   if (params.to) q = q.lte("starts_at", params.to);
-  if (params.scope === "tech" && params.userId) q = q.eq("specialist_id", params.userId);
-  else if (params.scope === "mine" && params.userId) q = q.eq("client_id", params.userId);
+  if (params.scope === "tech" && params.userId)
+    q = q.eq("specialist_id", params.userId);
+  else if (params.scope === "mine" && params.userId)
+    q = q.eq("client_id", params.userId);
   const { data, error } = await q;
   if (error) throw new Error(error.message);
   return data;
 }
 
-export async function createAppointmentSvc(input: z.infer<typeof CreateSchema>) {
+export async function createAppointmentSvc(
+  input: z.infer<typeof CreateSchema>
+) {
   const payload = CreateSchema.parse(input);
-  const svc = await supabase.from("services").select("duration_min, price").eq("id", payload.service_id).single();
+  const svc = await supabase
+    .from("services")
+    .select("duration_min, price")
+    .eq("id", payload.service_id)
+    .single();
   if (svc.error || !svc.data) throw new Error("Servicio no encontrado");
   const starts = new Date(payload.starts_at);
   const ends = addMinutes(starts, svc.data.duration_min);
@@ -54,13 +80,23 @@ export async function createAppointmentSvc(input: z.infer<typeof CreateSchema>) 
   return data;
 }
 
-export async function rescheduleAppointmentSvc(input: z.infer<typeof RescheduleSchema>) {
+export async function rescheduleAppointmentSvc(
+  input: z.infer<typeof RescheduleSchema>
+) {
   const { id, new_starts_at } = RescheduleSchema.parse(input);
 
-  const appt = await supabase.from("appointments").select("service_id").eq("id", id).single();
+  const appt = await supabase
+    .from("appointments")
+    .select("service_id")
+    .eq("id", id)
+    .single();
   if (appt.error || !appt.data) throw new Error("Cita no encontrada");
 
-  const svc = await supabase.from("services").select("duration_min").eq("id", appt.data.service_id).single();
+  const svc = await supabase
+    .from("services")
+    .select("duration_min")
+    .eq("id", appt.data.service_id)
+    .single();
   if (svc.error || !svc.data) throw new Error("Servicio inválido");
 
   const starts = new Date(new_starts_at);
@@ -68,7 +104,11 @@ export async function rescheduleAppointmentSvc(input: z.infer<typeof RescheduleS
 
   const { data, error } = await supabase
     .from("appointments")
-    .update({ starts_at: iso(starts), ends_at: iso(ends), status: "rescheduled" })
+    .update({
+      starts_at: iso(starts),
+      ends_at: iso(ends),
+      status: "rescheduled",
+    })
     .eq("id", id)
     .select("*")
     .single();
@@ -88,76 +128,65 @@ export async function cancelAppointmentSvc(id: string) {
   return data;
 }
 
-/** Disponibilidad por día */
-export async function getAvailabilitySvc(params: { date: string; specialistId: string; serviceId: string; step?: number }) {
-  const step = Math.max(5, Number(params.step ?? 15));
-  const svc = await supabase.from("services").select("duration_min").eq("id", params.serviceId).single();
-  if (svc.error || !svc.data) throw new Error("Servicio inválido");
+export async function getAvailabilitySvc(
+  dateISO: string,
+  specialistId: string,
+  durationMin: number
+) {
+  if (!dateISO || !specialistId || !durationMin) return [];
 
-  const holiday = await supabase
-    .from("holidays")
-    .select("id")
-    .or(`specialist_id.eq.${params.specialistId},specialist_id.is.null`)
-    .eq("day", params.date)
-    .maybeSingle();
-  if (holiday.data) return [];
+  const day = DateTime.fromISO(dateISO, { zone: "UTC" });
+  if (!day.isValid) throw new Error("Fecha inválida (usa YYYY-MM-DD).");
 
-  const d = new Date(`${params.date}T00:00:00`);
-  const weekday = d.getUTCDay();
+  // Luxon weekday: 1..7 (1=lun). Nuestra tabla usa 1..7.
+  const weekday = day.weekday; // 1..7
 
-  let bh = await supabase
+  // Horario laboral
+  const { data: bhRows, error: e1 } = await supabase
     .from("business_hours")
     .select("open_time, close_time")
     .eq("weekday", weekday)
-    .eq("active", true)
-    .eq("specialist_id", params.specialistId)
-    .maybeSingle();
+    .eq("specialist_id", specialistId);
 
-  if (!bh.data) {
-    bh = await supabase
-      .from("business_hours")
-      .select("open_time, close_time")
-      .eq("weekday", weekday)
-      .eq("active", true)
-      .is("specialist_id", null)
-      .maybeSingle();
+  if (e1) throw new Error(e1.message);
+
+  const open = toHHMM(bhRows?.[0]?.open_time, "08:00");
+  const close = toHHMM(bhRows?.[0]?.close_time, "17:00");
+
+  const startDay = DateTime.fromISO(`${dateISO}T${open}`, { zone: "UTC" });
+  const endDay = DateTime.fromISO(`${dateISO}T${close}`, { zone: "UTC" });
+
+  if (!startDay.isValid || !endDay.isValid) {
+    throw new Error(`Horario inválido: open='${open}' close='${close}'`);
   }
-  if (!bh.data) return [];
 
-  const dayStart = new Date(`${params.date}T00:00:00Z`);
-  const dayEnd = new Date(`${params.date}T23:59:59Z`);
-  const appts = await supabase
+  // Citas existentes del especialista
+  const { data: apps, error: e2 } = await supabase
     .from("appointments")
-    .select("starts_at, ends_at, status")
-    .eq("specialist_id", params.specialistId)
-    .gte("starts_at", dayStart.toISOString())
-    .lte("starts_at", dayEnd.toISOString())
-    .in("status", ["scheduled", "rescheduled"]);
-  if (appts.error) throw new Error(appts.error.message);
+    .select("starts_at, ends_at")
+    .eq("specialist_id", specialistId)
+    .gte("starts_at", startDay.toISO())
+    .lt("starts_at", endDay.toISO());
 
-  const toMin = (t: string) => {
-    const [hh, mm] = t.split(":").map(Number);
-    return hh * 60 + (mm || 0);
-  };
-  const openM = toMin(bh.data.open_time as unknown as string);
-  const closeM = toMin(bh.data.close_time as unknown as string);
+  if (e2) throw new Error(e2.message);
 
-  const busy: Array<[number, number]> = (appts.data ?? []).map((a) => {
-    const s = new Date(a.starts_at);
-    const e = new Date(a.ends_at);
-    return [s.getUTCHours() * 60 + s.getUTCMinutes(), e.getUTCHours() * 60 + e.getUTCMinutes()];
-  });
+  const busy = (apps || []).map((a) =>
+    Interval.fromDateTimes(
+      DateTime.fromISO(a.starts_at),
+      DateTime.fromISO(a.ends_at)
+    )
+  );
 
-  const dur = svc.data.duration_min;
+  // Slots sin solape
+  const step = 5;
   const slots: string[] = [];
-  for (let start = openM; start + dur <= closeM; start += step) {
-    const end = start + dur;
-    const overlaps = busy.some(([bS, bE]) => !(end <= bS || start >= bE));
-    if (!overlaps) {
-      const hh = String(Math.floor(start / 60)).padStart(2, "0");
-      const mm = String(start % 60).padStart(2, "0");
-      slots.push(`${hh}:${mm}`);
-    }
+  for (
+    let t = startDay;
+    t.plus({ minutes: durationMin }) <= endDay;
+    t = t.plus({ minutes: step })
+  ) {
+    const slot = Interval.fromDateTimes(t, t.plus({ minutes: durationMin }));
+    if (!busy.some((b) => b.overlaps(slot))) slots.push(t.toFormat("HH:mm"));
   }
   return slots;
 }

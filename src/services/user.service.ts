@@ -25,8 +25,9 @@ export type CreateUserDTO = z.infer<typeof CreateUserInput>;
 export type UpdateUserDTO = z.infer<typeof UpdateUserInput>;
 
 export async function createUserSvc(input: CreateUserDTO) {
-  const { email, password, role, display_name } = CreateUserInput.parse(input);
+  const { email, password, role = "cliente", display_name } = CreateUserInput.parse(input);
 
+  // 1) Crea el usuario en auth (admin)
   const { data, error } = await supabase.auth.admin.createUser({
     email,
     password,
@@ -36,15 +37,19 @@ export async function createUserSvc(input: CreateUserDTO) {
   if (error || !data?.user) throw new Error(error?.message || "createUser failed");
 
   const userId = data.user.id;
-  const { error: insErr } = await supabase.from("profiles").insert({
-    id: userId,
-    role,
-    display_name: display_name ?? null,
-  });
-  if (insErr) throw new Error(insErr.message);
+
+  const { error: upErr } = await supabase
+    .from("profiles")
+    .upsert(
+      { id: userId, role, display_name: display_name ?? null },
+      { onConflict: "id" }
+    );
+
+  if (upErr) throw new Error(upErr.message);
 
   return { id: userId, email, role, display_name: display_name ?? null };
 }
+
 
 export async function updateUserSvc(userId: string, input: UpdateUserDTO) {
   const payload = UpdateUserInput.parse(input);
