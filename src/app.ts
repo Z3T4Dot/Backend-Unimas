@@ -8,7 +8,7 @@ export const app = express();
 /* ===== CORS (whitelist robusto con patrones) ===== */
 const ORIGIN_PATTERNS: (string | RegExp)[] = [
   /^https?:\/\/localhost(:\d+)?$/,                 // web local
-  /^https:\/\/frontend-unimas.*\.up\.railway\.app$/, // cualquier env de tu frontend en Railway
+  /^https:\/\/unimas.*\.up\.railway\.app$/, // cualquier env de tu frontend en Railway
   "capacitor://localhost",                         // Capacitor iOS/Android
   "ionic://localhost",                             // Ionic
 ];
