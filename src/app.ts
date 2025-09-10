@@ -8,7 +8,7 @@ export const app = express();
 /* ===== CORS (whitelist) ===== */
 const ALLOWED_ORIGINS = [
   "http://localhost:5173",        // tu web local
-  "https://frontend-unimas-production.up.railway.app", // tu web prod (ajústalo)
+  "https://unimas.up.railway.app/", // tu web prod (ajústalo)
   "capacitor://localhost",        // iOS/Android con Capacitor
   "ionic://localhost",            // Ionic
   "http://localhost"              // Android WebView a veces se reporta así
