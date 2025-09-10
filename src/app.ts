@@ -23,7 +23,6 @@ function originAllowed(origin?: string | undefined) {
 const corsOptions: CorsOptions = {
   origin(origin, cb) {
     if (originAllowed(origin)) return cb(null, true);
-    console.warn("[CORS] Origin bloqueado:", origin);
     cb(new Error("CORS_NOT_ALLOWED"));
   },
   credentials: true, // si usas cookies; si sólo usas Bearer puedes poner false
@@ -32,12 +31,6 @@ const corsOptions: CorsOptions = {
   optionsSuccessStatus: 204,
   maxAge: 86400, // cache preflight 24h
 };
-
-// Log para inspección en Railway
-app.use((req, _res, next) => {
-  if (req.headers.origin) console.log("[CORS] Origin:", req.headers.origin);
-  next();
-});
 
 // Aplica CORS antes que todo
 app.use(cors(corsOptions));
