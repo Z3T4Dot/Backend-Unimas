@@ -6,13 +6,13 @@ import { errorHandler, notFound } from "./middleware/error";
 export const app = express();
 
 /* ===== CORS (whitelist) ===== */
-const ALLOWED_ORIGINS = (
-  process.env.CORS_ORIGINS ??
-  "https://frontend-unimas-production.up.railway.app,http://localhost:5173"
-)
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean);
+const ALLOWED_ORIGINS = [
+  "http://localhost:5173",        // tu web local
+  "https://frontend-unimas-production.up.railway.app", // tu web prod (ajústalo)
+  "capacitor://localhost",        // iOS/Android con Capacitor
+  "ionic://localhost",            // Ionic
+  "http://localhost"              // Android WebView a veces se reporta así
+];
 
 const corsOptions: CorsOptions = {
   origin(origin, cb) {
