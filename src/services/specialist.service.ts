@@ -1,7 +1,7 @@
 import { supabase } from "./supabase.client";
 
 export async function listSpecialistsSvc() {
-  const prof = await supabase.from("profiles").select("id, role, display_name, phone").eq("role", "admin", "tecnico");
+  const prof = await supabase.from("profiles").select("id, role, display_name, phone").eq("role", "tecnico");
   if (prof.error) throw new Error(prof.error.message);
   const rows = prof.data || [];
 
