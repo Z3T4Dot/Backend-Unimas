@@ -5,47 +5,49 @@ import { errorHandler, notFound } from "./middleware/error";
 
 export const app = express();
 
-/* ===== CORS (whitelist) ===== */
-const ALLOWED_ORIGINS = [
-  "http://localhost:5173",        // tu web local
-  "https://unimas.up.railway.app/", // tu web prod (ajústalo)
-  "capacitor://localhost",        // iOS/Android con Capacitor
-  "ionic://localhost",            // Ionic
-  "http://localhost"              // Android WebView a veces se reporta así
+/* ===== CORS (whitelist robusto con patrones) ===== */
+const ORIGIN_PATTERNS: (string | RegExp)[] = [
+  /^https?:\/\/localhost(:\d+)?$/,                 // web local
+  /^https:\/\/frontend-unimas.*\.up\.railway\.app$/, // cualquier env de tu frontend en Railway
+  "capacitor://localhost",                         // Capacitor iOS/Android
+  "ionic://localhost",                             // Ionic
 ];
+
+function originAllowed(origin?: string | undefined) {
+  if (!origin) return true; // permite Postman/curl/SSR (sin Origin)
+  return ORIGIN_PATTERNS.some((p) =>
+    typeof p === "string" ? p === origin : p.test(origin)
+  );
+}
 
 const corsOptions: CorsOptions = {
   origin(origin, cb) {
-    // Permite Postman/curl/SSR (sin Origin)
-    if (!origin) return cb(null, true);
-    const ok = ALLOWED_ORIGINS.includes(origin);
-    if (!ok) {
-      console.warn("[CORS] Origin bloqueado:", origin);
-      return cb(new Error("CORS_NOT_ALLOWED"));
-    }
-    return cb(null, true);
+    if (originAllowed(origin)) return cb(null, true);
+    console.warn("[CORS] Origin bloqueado:", origin);
+    cb(new Error("CORS_NOT_ALLOWED"));
   },
   credentials: true, // si usas cookies; si sólo usas Bearer puedes poner false
-  // No fijamos "allowedHeaders": si lo omites, 'cors' refleja los
-  // Access-Control-Request-Headers del navegador (evita mismatches).
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"], // explícito para webviews/proxies
   optionsSuccessStatus: 204,
+  maxAge: 86400, // cache preflight 24h
 };
 
-// Aplica CORS antes que todo
+// Log para inspección en Railway
 app.use((req, _res, next) => {
-  // útil para ver en logs de Railway cuál Origin llega
   if (req.headers.origin) console.log("[CORS] Origin:", req.headers.origin);
   next();
 });
+
+// Aplica CORS antes que todo
 app.use(cors(corsOptions));
-// MUY IMPORTANTE: manejar preflight global
+// IMPORTANTÍSIMO: responder preflight global
 app.options("*", cors(corsOptions));
 
 /* ===== Middlewares habituales ===== */
 app.use(express.json());
 
-// opcional: healthcheck
+// Healthcheck (útil para warm-up)
 app.get("/health", (_req, res) => res.status(200).send("ok"));
 
 /* ===== Rutas ===== */
