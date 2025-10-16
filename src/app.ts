@@ -17,31 +17,32 @@ import { startReminderCron } from './jobs/reminder.cron';
 dotenv.config();
 
 const app = express();
+
 // ---- CORS configuration ----
 const allowedOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(',')
-  : ['*'];
+  ? process.env.CORS_ORIGIN.split(',').map(o => o.trim())
+  : [];
 
 app.use(cors({
   origin: function (origin, callback) {
-    // Permitir peticiones sin origin (como Postman o backend interno)
+    // Permitir solicitudes sin origin (por ejemplo desde Postman o apps móviles)
     if (!origin) return callback(null, true);
 
+    // Verifica si el origin está incluido o si es un subdominio permitido
     if (allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
-      console.warn(`❌ CORS bloqueado para origen: ${origin}`);
-      callback(new Error(`CORS not allowed for origin: ${origin}`));
+      console.warn(`❌ CORS bloqueado para origen no permitido: ${origin}`);
+      callback(new Error('Not allowed by CORS'));
     }
   },
-  credentials: true, // importante si usas cookies o JWT
+  credentials: true, // si usas JWT en cookies
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
 }));
 
-// Responder correctamente las preflight requests
+// Responder correctamente las preflight requests (OPTIONS)
 app.options('*', cors());
-
 
 // Rate limiting
 const limiter = rateLimit({
