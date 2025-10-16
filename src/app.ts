@@ -1,5 +1,5 @@
 import express from "express";
-import cors from "cors";
+import cors, { CorsOptions } from "cors";
 import helmet from "helmet";
 import compression from "compression";
 import morgan from "morgan";
@@ -18,32 +18,37 @@ const app = express();
 
 // ---- CORS configuration (DEBE ir primero) ----
 // ✅ FIX CORS para Railway y frontend en producción
-const allowedOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(',').map(o => o.trim())
-  : [];
+/* ===== CORS (whitelist robusto con patrones) ===== */
+const ORIGIN_PATTERNS: (string | RegExp)[] = [
+  /^https?:\/\/localhost(:\d+)?$/,                 // web local
+  /^https:\/\/unimas.*\.up\.railway\.app$/, // cualquier env de tu frontend en Railway
+  "capacitor://localhost",                         // Capacitor iOS/Android
+  "ionic://localhost",                             // Ionic
+];
 
-app.use((req, res, next) => {
-  const origin = req.headers.origin;
-
-  // Permitir solo orígenes válidos
-  if (origin && allowedOrigins.includes(origin)) {
-    res.header('Access-Control-Allow-Origin', origin);
-  }
-
-  res.header('Access-Control-Allow-Credentials', 'true');
-  res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-  res.header(
-    'Access-Control-Allow-Headers',
-    'Origin, X-Requested-With, Content-Type, Accept, Authorization'
+function originAllowed(origin?: string | undefined) {
+  if (!origin) return true; // permite Postman/curl/SSR (sin Origin)
+  return ORIGIN_PATTERNS.some((p) =>
+    typeof p === "string" ? p === origin : p.test(origin)
   );
+}
 
-  // 👉 Si es preflight (OPTIONS), responder inmediatamente
-  if (req.method === 'OPTIONS') {
-    return res.status(200).send('OK');
-  }
+const corsOptions: CorsOptions = {
+  origin(origin, cb) {
+    if (originAllowed(origin)) return cb(null, true);
+    cb(new Error("CORS_NOT_ALLOWED"));
+  },
+  credentials: true, // si usas cookies; si sólo usas Bearer puedes poner false
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"], // explícito para webviews/proxies
+  optionsSuccessStatus: 204,
+  maxAge: 86400, // cache preflight 24h
+};
 
-  next();
-});
+// Aplica CORS antes que todo
+app.use(cors(corsOptions));
+// IMPORTANTÍSIMO: responder preflight global
+app.options("*", cors(corsOptions));
 
 // ---- Seguridad y performance ----
 app.use(helmet());
@@ -96,7 +101,6 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`🌐 Allowed origins: ${allowedOrigins.join(", ")}`);
   console.log(`📊 Environment: ${process.env.NODE_ENV}`);
   console.log(`🔒 Helmet enabled`);
   console.log(`⚡ Compression enabled`);
