@@ -16,7 +16,12 @@ dotenv.config();
 
 const app = express();
 
-const allowedOrigins = ["https://front-unimas-v2.up.railway.app"];
+const allowedOrigins = [
+  "https://front-unimas-v2.up.railway.app", // tu front web en Railway
+  "capacitor://localhost",                  // app móvil (Android/iOS)
+  "ionic://localhost",                      // modo preview de Ionic
+  "http://localhost:5173"                   // desarrollo local
+];
 
 // Middleware manual — evita errores 502 en Railway
 app.use((req, res, next) => {
