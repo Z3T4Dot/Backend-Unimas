@@ -16,39 +16,32 @@ dotenv.config();
 
 const app = express();
 
-// ---- CORS configuration (DEBE ir primero) ----
-// ✅ FIX CORS para Railway y frontend en producción
-/* ===== CORS (whitelist robusto con patrones) ===== */
-const ORIGIN_PATTERNS: (string | RegExp)[] = [
-  /^https?:\/\/localhost(:\d+)?$/,                 // web local
-  /^https:\/\/unimas.*\.up\.railway\.app$/, // cualquier env de tu frontend en Railway
-  "capacitor://localhost",                         // Capacitor iOS/Android
-  "ionic://localhost",                             // Ionic
-];
+const allowedOrigins = ["https://front-unimas-v2.up.railway.app"];
 
-function originAllowed(origin?: string | undefined) {
-  if (!origin) return true; // permite Postman/curl/SSR (sin Origin)
-  return ORIGIN_PATTERNS.some((p) =>
-    typeof p === "string" ? p === origin : p.test(origin)
+// Middleware manual — evita errores 502 en Railway
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && allowedOrigins.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+  }
+
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader(
+    "Access-Control-Allow-Methods",
+    "GET,POST,PUT,PATCH,DELETE,OPTIONS"
   );
-}
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Origin, X-Requested-With, Content-Type, Accept, Authorization"
+  );
 
-const corsOptions: CorsOptions = {
-  origin(origin, cb) {
-    if (originAllowed(origin)) return cb(null, true);
-    cb(new Error("CORS_NOT_ALLOWED"));
-  },
-  credentials: true, // si usas cookies; si sólo usas Bearer puedes poner false
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"], // explícito para webviews/proxies
-  optionsSuccessStatus: 204,
-  maxAge: 86400, // cache preflight 24h
-};
+  // 🚀 Manejo inmediato de preflight
+  if (req.method === "OPTIONS") {
+    return res.status(200).end();
+  }
 
-// Aplica CORS antes que todo
-app.use(cors(corsOptions));
-// IMPORTANTÍSIMO: responder preflight global
-app.options("*", cors(corsOptions));
+  next();
+});
 
 // ---- Seguridad y performance ----
 app.use(helmet());
