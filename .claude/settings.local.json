@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dir:*)",
+      "Bash(npm run build:*)",
+      "Bash(find:*)",
+      "Bash(npm install:*)",
+      "Bash(test:*)",
+      "Read(//c/Users/caaa2/OneDrive/Documentos/Desarrollo/Juanma/budget/src/types/**)",
+      "Read(//c/Users/caaa2/OneDrive/Documentos/Desarrollo/Juanma/budget/src/**)",
+      "Read(//c/Users/caaa2/OneDrive/Documentos/Desarrollo/Juanma/budget/src/Components/Shared/**)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
