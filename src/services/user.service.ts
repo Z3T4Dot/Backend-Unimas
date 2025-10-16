@@ -157,6 +157,16 @@ export class UserService {
       throw new ForbiddenError('You can only update your own profile');
     }
 
+    // Prevent users from changing their own role
+    if (dto.role && userId === requesterId) {
+      throw new ForbiddenError('You cannot change your own role');
+    }
+
+    // Only admins can change roles
+    if (dto.role && requesterRole !== UserRole.ADMIN) {
+      throw new ForbiddenError('Only admins can change user roles');
+    }
+
     const user = await this.userRepository.update(userId, dto);
     const { password_hash: _, ...userResponse } = user;
     return userResponse;

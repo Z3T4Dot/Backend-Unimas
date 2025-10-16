@@ -14,6 +14,7 @@ export const UpdateUserSchema = z.object({
   name: z.string().min(2).max(255).optional(),
   email: z.string().email().optional(),
   phone: z.string().optional(),
+  role: z.nativeEnum(UserRole).optional(),
 });
 
 export const LoginSchema = z.object({
