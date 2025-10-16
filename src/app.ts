@@ -17,34 +17,33 @@ dotenv.config();
 const app = express();
 
 // ---- CORS configuration (DEBE ir primero) ----
+// ✅ FIX CORS para Railway y frontend en producción
 const allowedOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(",").map((o) => o.trim())
+  ? process.env.CORS_ORIGIN.split(',').map(o => o.trim())
   : [];
 
 app.use((req, res, next) => {
-  res.header("Access-Control-Allow-Credentials", "true");
+  const origin = req.headers.origin;
+
+  // Permitir solo orígenes válidos
+  if (origin && allowedOrigins.includes(origin)) {
+    res.header('Access-Control-Allow-Origin', origin);
+  }
+
+  res.header('Access-Control-Allow-Credentials', 'true');
+  res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
   res.header(
-    "Access-Control-Allow-Headers",
-    "Origin, X-Requested-With, Content-Type, Accept, Authorization"
+    'Access-Control-Allow-Headers',
+    'Origin, X-Requested-With, Content-Type, Accept, Authorization'
   );
-  res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+
+  // 👉 Si es preflight (OPTIONS), responder inmediatamente
+  if (req.method === 'OPTIONS') {
+    return res.status(200).send('OK');
+  }
+
   next();
 });
-
-app.use(
-  cors({
-    origin: function (origin, callback) {
-      if (!origin) return callback(null, true);
-      if (allowedOrigins.includes(origin)) return callback(null, true);
-      console.warn(`❌ CORS bloqueado para: ${origin}`);
-      return callback(new Error("Not allowed by CORS"));
-    },
-    credentials: true,
-  })
-);
-
-// ✅ Responder OPTIONS antes de todo lo demás
-app.options("*", cors());
 
 // ---- Seguridad y performance ----
 app.use(helmet());
