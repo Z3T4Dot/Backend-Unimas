@@ -263,4 +263,91 @@ export class AppointmentController {
     );
     return ResponseHandler.success(res, note);
   };
+
+  /**
+   * Get statistics by period (day, week, month, year)
+   */
+  getStatisticsByPeriod = async (req: AuthRequest, res: Response) => {
+    const { technicianId } = req.params;
+    const { period = 'week' } = req.query;
+
+    // Calculate date range based on period
+    const now = new Date();
+    let startDate: Date;
+    let periodLabel: string;
+
+    switch(period) {
+      case 'day':
+        startDate = new Date(now.setHours(0, 0, 0, 0));
+        periodLabel = 'Hoy';
+        break;
+      case 'week':
+        startDate = new Date(now);
+        startDate.setDate(now.getDate() - 7);
+        periodLabel = 'Última Semana';
+        break;
+      case 'month':
+        startDate = new Date(now);
+        startDate.setMonth(now.getMonth() - 1);
+        periodLabel = 'Último Mes';
+        break;
+      case 'year':
+        startDate = new Date(now);
+        startDate.setFullYear(now.getFullYear() - 1);
+        periodLabel = 'Último Año';
+        break;
+      default:
+        startDate = new Date(now);
+        startDate.setDate(now.getDate() - 7);
+        periodLabel = 'Última Semana';
+    }
+
+    // Get appointments in the period
+    const appointments = await this.appointmentService.getAllAppointments({
+      technicianId,
+    });
+
+    // Filter by date range
+    const filteredAppointments = appointments.filter((apt: any) => {
+      const aptDate = new Date(apt.date);
+      return aptDate >= startDate && aptDate <= new Date();
+    });
+
+    // Calculate statistics
+    const completedAppointments = filteredAppointments.filter((a: any) => a.status === 'COMPLETED');
+    const cancelledAppointments = filteredAppointments.filter((a: any) => a.status === 'CANCELLED');
+    const scheduledAppointments = filteredAppointments.filter((a: any) => a.status === 'SCHEDULED');
+
+    const totalEarnings = completedAppointments.reduce((sum: number, a: any) => sum + (a.total_amount || 0), 0);
+    const avgPerAppointment = completedAppointments.length > 0 ? totalEarnings / completedAppointments.length : 0;
+
+    // Get most requested services
+    const servicesCount: Record<string, number> = {};
+    completedAppointments.forEach((apt: any) => {
+      apt.services?.forEach((service: any) => {
+        const name = service.name || 'Unknown';
+        servicesCount[name] = (servicesCount[name] || 0) + 1;
+      });
+    });
+
+    const mostRequestedService = Object.entries(servicesCount)
+      .sort(([,a], [,b]) => b - a)[0]?.[0] || 'N/A';
+
+    const stats = {
+      period: period as string,
+      period_label: periodLabel,
+      start_date: startDate.toISOString(),
+      end_date: new Date().toISOString(),
+      total_appointments: filteredAppointments.length,
+      completed_appointments: completedAppointments.length,
+      cancelled_appointments: cancelledAppointments.length,
+      scheduled_appointments: scheduledAppointments.length,
+      total_earnings: totalEarnings,
+      avg_per_appointment: Math.round(avgPerAppointment * 100) / 100,
+      most_requested_service: mostRequestedService,
+      services_breakdown: servicesCount,
+    };
+
+    return ResponseHandler.success(res, stats);
+  };
 }
