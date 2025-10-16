@@ -99,7 +99,8 @@ export class AppointmentNoteController {
     const userRole = req.user!.role;
 
     const records = await this.appointmentNoteService.getAllClientRecords(userRole);
-
+    console.log(records);
+    
     res.json({
       success: true,
       data: records,

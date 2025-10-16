@@ -133,6 +133,234 @@ CREATE INDEX idx_appointment_services_appointment ON appointment_services(appoin
 CREATE INDEX idx_appointment_services_service ON appointment_services(service_id);
 ```
 
+```sql
+-- Create users table
+CREATE TABLE IF NOT EXISTS users (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email VARCHAR(255) UNIQUE NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  phone VARCHAR(20),
+  role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'technician', 'client')),
+  password_hash TEXT NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Create services table
+CREATE TABLE IF NOT EXISTS services (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name VARCHAR(255) NOT NULL,
+  description TEXT,
+  duration_minutes INTEGER NOT NULL,
+  price DECIMAL(10, 2) NOT NULL,
+  is_active BOOLEAN DEFAULT true,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Create appointments table
+CREATE TABLE IF NOT EXISTS appointments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  technician_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  date DATE NOT NULL,
+  start_time TIME NOT NULL,
+  end_time TIME NOT NULL,
+  status VARCHAR(20) NOT NULL CHECK (status IN ('pending', 'confirmed', 'in_progress', 'completed', 'cancelled')),
+  total_amount DECIMAL(10, 2) NOT NULL,
+  notes TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Create appointment_services junction table
+CREATE TABLE IF NOT EXISTS appointment_services (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  appointment_id UUID NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  service_id UUID NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+  price DECIMAL(10, 2) NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  UNIQUE(appointment_id, service_id)
+);
+
+-- Create appointment_notes table
+CREATE TABLE IF NOT EXISTS appointment_notes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  appointment_id UUID NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  client_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  technician_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  observations TEXT NOT NULL,
+  products_used TEXT,
+  recommendations TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  UNIQUE(appointment_id)
+);
+
+-- Create function to update updated_at timestamp
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Indexes for users table
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+
+-- Indexes for appointments table
+CREATE INDEX IF NOT EXISTS idx_appointments_client_id ON appointments(client_id);
+CREATE INDEX IF NOT EXISTS idx_appointments_technician_id ON appointments(technician_id);
+CREATE INDEX IF NOT EXISTS idx_appointments_date ON appointments(date);
+CREATE INDEX IF NOT EXISTS idx_appointments_status ON appointments(status);
+CREATE INDEX IF NOT EXISTS idx_appointments_date_status ON appointments(date, status);
+
+-- Indexes for appointment_services table
+CREATE INDEX IF NOT EXISTS idx_appointment_services_appointment_id ON appointment_services(appointment_id);
+CREATE INDEX IF NOT EXISTS idx_appointment_services_service_id ON appointment_services(service_id);
+
+-- Indexes for appointment_notes table
+CREATE INDEX IF NOT EXISTS idx_appointment_notes_appointment_id ON appointment_notes(appointment_id);
+CREATE INDEX IF NOT EXISTS idx_appointment_notes_client_id ON appointment_notes(client_id);
+CREATE INDEX IF NOT EXISTS idx_appointment_notes_technician_id ON appointment_notes(technician_id);
+CREATE INDEX IF NOT EXISTS idx_appointment_notes_created_at ON appointment_notes(created_at);
+
+-- Enable Row Level Security on all tables
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE services ENABLE ROW LEVEL SECURITY;
+ALTER TABLE appointments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE appointment_services ENABLE ROW LEVEL SECURITY;
+ALTER TABLE appointment_notes ENABLE ROW LEVEL SECURITY;
+
+-- Users table policies
+CREATE POLICY "Users can view their own profile"
+  ON users FOR SELECT
+  USING (auth.uid() = id);
+
+CREATE POLICY "Admins can view all users"
+  ON users FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE id = auth.uid() AND role = 'admin'
+    )
+  );
+
+CREATE POLICY "Users can update their own profile"
+  ON users FOR UPDATE
+  USING (auth.uid() = id);
+
+-- Services table policies
+CREATE POLICY "Anyone can view active services"
+  ON services FOR SELECT
+  USING (is_active = true);
+
+CREATE POLICY "Admins can manage services"
+  ON services FOR ALL
+  USING (
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE id = auth.uid() AND role = 'admin'
+    )
+  );
+
+-- Appointments table policies
+CREATE POLICY "Clients can view their own appointments"
+  ON appointments FOR SELECT
+  USING (
+    client_id = auth.uid() OR
+    technician_id = auth.uid() OR
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE id = auth.uid() AND role = 'admin'
+    )
+  );
+
+CREATE POLICY "Clients can create appointments"
+  ON appointments FOR INSERT
+  WITH CHECK (client_id = auth.uid());
+
+CREATE POLICY "Clients can update their pending appointments"
+  ON appointments FOR UPDATE
+  USING (client_id = auth.uid() AND status = 'pending');
+
+CREATE POLICY "Technicians can update assigned appointments"
+  ON appointments FOR UPDATE
+  USING (
+    technician_id = auth.uid() OR
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE id = auth.uid() AND role = 'admin'
+    )
+  );
+
+-- Appointment services table policies
+CREATE POLICY "Users can view appointment services"
+  ON appointment_services FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM appointments
+      WHERE id = appointment_services.appointment_id
+      AND (client_id = auth.uid() OR technician_id = auth.uid())
+    ) OR
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE id = auth.uid() AND role = 'admin'
+    )
+  );
+
+CREATE POLICY "Clients can add services to their appointments"
+  ON appointment_services FOR INSERT
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM appointments
+      WHERE id = appointment_services.appointment_id
+      AND client_id = auth.uid()
+      AND status = 'pending'
+    )
+  );
+
+-- Appointment notes table policies
+CREATE POLICY "Clients can view their own appointment notes"
+  ON appointment_notes FOR SELECT
+  USING (
+    client_id = auth.uid() OR
+    technician_id = auth.uid() OR
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE id = auth.uid() AND role = 'admin'
+    )
+  );
+
+CREATE POLICY "Technicians can create notes for their appointments"
+  ON appointment_notes FOR INSERT
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM appointments
+      WHERE id = appointment_notes.appointment_id
+      AND technician_id = auth.uid()
+      AND status = 'completed'
+    ) AND
+    created_by = auth.uid()
+  );
+
+CREATE POLICY "Technicians can update their own notes"
+  ON appointment_notes FOR UPDATE
+  USING (created_by = auth.uid());
+
+CREATE POLICY "Admins can manage all notes"
+  ON appointment_notes FOR ALL
+  USING (
+    EXISTS (
+      SELECT 1 FROM users
+      WHERE id = auth.uid() AND role = 'admin'
+    )
+  );
+```
+
 ### 8. reminders
 ```sql
 CREATE TABLE reminders (
