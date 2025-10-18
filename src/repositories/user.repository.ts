@@ -15,9 +15,13 @@ export class UserRepository {
   async create(
     userData: Omit<User, "id" | "created_at" | "updated_at">
   ): Promise<User> {
+    const userDataWithNullEmail = {
+      ...userData,
+      email: userData.email === "" ? null : userData.email,
+    };
     const { data, error } = await supabase
       .from("users")
-      .insert([userData])
+      .insert([userDataWithNullEmail])
       .select()
       .single();
     if (error) {
@@ -58,6 +62,20 @@ export class UserRepository {
       .from("users")
       .select("*")
       .eq("email", email)
+      .single();
+
+    if (error && error.code !== "PGRST116") {
+      throw new Error(error.message);
+    }
+
+    return data;
+  }
+
+  async findByPhone(phone: string): Promise<User | null> {
+    const { data, error } = await supabase
+      .from("users")
+      .select("*")
+      .eq("phone", phone)
       .single();
 
     if (error && error.code !== "PGRST116") {

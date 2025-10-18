@@ -91,10 +91,10 @@ export class UserService {
       throw new ForbiddenError('Technicians can only create clients');
     }
 
-    // Check if email already exists
-    const existingUser = await this.userRepository.findByEmail(dto.email);
+    // Check if phone already exists
+    const existingUser = await this.userRepository.findByPhone(dto.phone || '');
     if (existingUser) {
-      throw new ValidationError('Email already exists');
+      throw new ValidationError('Phone already exists');
     }
 
     // Hash password
@@ -103,11 +103,13 @@ export class UserService {
     // Create user
     const user = await this.userRepository.create({
       name: dto.name,
-      email: dto.email,
+      email: dto.email ? dto.email : '',
       password_hash,
       role: dto.role,
       phone: dto.phone,
     } as any);
+
+    console.log(user);
 
     // Return user without password
     const { password_hash: _, ...userResponse } = user;
