@@ -131,12 +131,20 @@ router.get(
   asyncHandler(appointmentController.getNoteByAppointment)
 );
 
-// Get statistics by period
+// Get statistics by period for a specific technician
 router.get(
   '/statistics/:technicianId',
   authenticate,
   isAdminOrTechnician,
   asyncHandler(appointmentController.getStatisticsByPeriod)
+);
+
+// Get statistics for all technicians (Admin only)
+router.get(
+  '/statistics-all/technicians',
+  authenticate,
+  isAdmin,
+  asyncHandler(appointmentController.getAllTechniciansStatistics)
 );
 
 export default router;

@@ -8,9 +8,12 @@ import { ZodSchema } from 'zod';
 export const validateBody = (schema: ZodSchema) => {
   return (req: Request, res: Response, next: NextFunction) => {
     try {
+      console.log('Validating request body:', JSON.stringify(req.body, null, 2));
       req.body = schema.parse(req.body);
+      console.log('After validation:', JSON.stringify(req.body, null, 2));
       next();
     } catch (error) {
+      console.error('Validation error:', error);
       next(error);
     }
   };

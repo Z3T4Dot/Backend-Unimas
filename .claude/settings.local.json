@@ -8,7 +8,9 @@
       "Bash(test:*)",
       "Read(//c/Users/caaa2/OneDrive/Documentos/Desarrollo/Juanma/budget/src/types/**)",
       "Read(//c/Users/caaa2/OneDrive/Documentos/Desarrollo/Juanma/budget/src/**)",
-      "Read(//c/Users/caaa2/OneDrive/Documentos/Desarrollo/Juanma/budget/src/Components/Shared/**)"
+      "Read(//c/Users/caaa2/OneDrive/Documentos/Desarrollo/Juanma/budget/src/Components/Shared/**)",
+      "Bash(tree /a /d \"c:\\Users\\caaa2\\OneDrive\\Documentos\\Desarrollo\\Darwin Uñimas\\Backend\\src\")",
+      "Read(//c/Users/caaa2/OneDrive/Documentos/Desarrollo/Darwin Uñimas/**)"
     ],
     "deny": [],
     "ask": []

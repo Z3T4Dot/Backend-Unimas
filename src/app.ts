@@ -20,7 +20,7 @@ const allowedOrigins = [
   "https://front-unimas-v2.up.railway.app", // tu front web en Railway
   "capacitor://localhost",                  // app móvil (Android/iOS)
   "ionic://localhost",                      // modo preview de Ionic
-  "http://localhost:5174"                   // desarrollo local
+  "http://localhost:5173"                   // desarrollo local
 ];
 
 // Middleware manual — evita errores 502 en Railway

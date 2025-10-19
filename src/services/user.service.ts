@@ -17,6 +17,11 @@ export class UserService {
    * Register a new user
    */
   async register(dto: CreateUserDto): Promise<{ user: UserResponse; token: string }> {
+    // Email is required for registration
+    if (!dto.email) {
+      throw new ValidationError('Email is required for registration');
+    }
+
     // Check if email already exists
     const existingUser = await this.userRepository.findByEmail(dto.email);
     if (existingUser) {
@@ -81,6 +86,9 @@ export class UserService {
    * Create a new user (by admin or technician)
    */
   async createUser(dto: CreateUserDto, creatorRole: UserRole): Promise<UserResponse> {
+    // Debug: Log the incoming DTO
+    console.log('Creating user with DTO:', JSON.stringify(dto, null, 2));
+
     // Check permissions: only admins and technicians can create users
     if (creatorRole === UserRole.CLIENT) {
       throw new ForbiddenError('Clients cannot create users');
@@ -91,10 +99,39 @@ export class UserService {
       throw new ForbiddenError('Technicians can only create clients');
     }
 
-    // Check if phone already exists
-    const existingUser = await this.userRepository.findByPhone(dto.phone || '');
-    if (existingUser) {
-      throw new ValidationError('Phone already exists');
+    // Check if phone already exists (if phone is provided)
+    if (dto.phone) {
+      const existingUserByPhone = await this.userRepository.findByPhone(dto.phone);
+      if (existingUserByPhone) {
+        throw new ValidationError('Phone already exists');
+      }
+    }
+
+    // Check if email already exists (if email is provided)
+    if (dto.email) {
+      const existingUserByEmail = await this.userRepository.findByEmail(dto.email);
+      if (existingUserByEmail) {
+        throw new ValidationError('Email already exists');
+      }
+    }
+
+    // If no email provided, generate a unique one using phone or timestamp
+    let email = dto.email;
+    if (!email || email.trim() === '') {
+      if (dto.phone) {
+        // Generate email from phone: +584241234567 -> 584241234567@noemail.local
+        email = dto.phone.replace(/[^0-9]/g, '') + '@noemail.local';
+      } else {
+        // Generate email with timestamp and random component for uniqueness
+        email = `user_${Date.now()}_${Math.random().toString(36).substring(7)}@noemail.local`;
+      }
+
+      // Verify the generated email doesn't exist (unlikely but possible)
+      const existingUserByGeneratedEmail = await this.userRepository.findByEmail(email);
+      if (existingUserByGeneratedEmail) {
+        // If it exists, add another random component
+        email = `user_${Date.now()}_${Math.random().toString(36).substring(2, 15)}@noemail.local`;
+      }
     }
 
     // Hash password
@@ -103,7 +140,7 @@ export class UserService {
     // Create user
     const user = await this.userRepository.create({
       name: dto.name,
-      email: dto.email ? dto.email : '',
+      email: email,
       password_hash,
       role: dto.role,
       phone: dto.phone,

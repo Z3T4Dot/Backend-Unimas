@@ -58,6 +58,13 @@ router.delete(
   asyncHandler(serviceController.deleteCategory)
 );
 
+// Get suggested icons and colors for categories
+router.get(
+  '/categories-suggestions/icons-colors',
+  authenticate,
+  asyncHandler(serviceController.getSuggestedIconsAndColors)
+);
+
 // ==================== SERVICES ====================
 
 // Create service (admin only)
