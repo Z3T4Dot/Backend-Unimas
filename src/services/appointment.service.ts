@@ -426,28 +426,18 @@ export class AppointmentService {
   async getAvailableSlots(
     technicianId: string,
     date: string,
-    serviceIds?: string[]
+    durationMinutes: number = 60
   ): Promise<AvailableSlot[]> {
     console.log(
       "[v0] Getting available slots for technician:",
       technicianId,
       "on date:",
-      date
+      date,
+      "duration:",
+      durationMinutes
     );
 
-    let totalDuration = 60; // Default 60 minutes
-
-    if (serviceIds && serviceIds.length > 0) {
-      const services = await this.serviceRepository.getServicesByIds(
-        serviceIds
-      );
-      totalDuration = services.reduce((sum, s) => sum + s.duration_minutes, 0);
-      console.log(
-        "[v0] Total duration from services:",
-        totalDuration,
-        "minutes"
-      );
-    }
+    const totalDuration = durationMinutes;
 
     // Get technician's schedule for the day
     const appointmentDate = TimeHelpers.parseDate(date);
