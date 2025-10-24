@@ -265,21 +265,63 @@ export class ServiceRepository {
    * Assign multiple services to technician
    */
   async assignMultipleServices(technicianId: string, serviceIds: string[]): Promise<TechnicianService[]> {
-    const insertData = serviceIds.map(serviceId => ({
-      technician_id: technicianId,
-      service_id: serviceId
-    }));
-
-    const { data, error } = await supabase
+    // Step 1: Get currently assigned services
+    const { data: currentServices, error: fetchError } = await supabase
       .from('technician_services')
-      .insert(insertData)
-      .select();
+      .select('service_id')
+      .eq('technician_id', technicianId);
 
-    if (error) {
-      throw new Error(error.message);
+    if (fetchError) {
+      throw new Error(fetchError.message);
     }
 
-    return data || [];
+    const currentServiceIds = (currentServices || []).map(s => s.service_id);
+
+    // Step 2: Determine which services to delete and which to add
+    const servicesToDelete = currentServiceIds.filter(id => !serviceIds.includes(id));
+    const servicesToAdd = serviceIds.filter(id => !currentServiceIds.includes(id));
+
+    // Step 3: Delete services that are no longer assigned
+    if (servicesToDelete.length > 0) {
+      const { error: deleteError } = await supabase
+        .from('technician_services')
+        .delete()
+        .eq('technician_id', technicianId)
+        .in('service_id', servicesToDelete);
+
+      if (deleteError) {
+        throw new Error(deleteError.message);
+      }
+    }
+
+    // Step 4: Add new services
+    if (servicesToAdd.length > 0) {
+      const insertData = servicesToAdd.map(serviceId => ({
+        technician_id: technicianId,
+        service_id: serviceId
+      }));
+
+      const { error: insertError } = await supabase
+        .from('technician_services')
+        .insert(insertData);
+
+      if (insertError) {
+        throw new Error(insertError.message);
+      }
+    }
+
+    // Step 5: Return all current assignments
+    const { data: finalData, error: finalError } = await supabase
+      .from('technician_services')
+      .select('*')
+      .eq('technician_id', technicianId)
+      .in('service_id', serviceIds);
+
+    if (finalError) {
+      throw new Error(finalError.message);
+    }
+
+    return finalData || [];
   }
 
   /**
