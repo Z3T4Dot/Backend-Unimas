@@ -18,6 +18,7 @@ export interface Appointment {
   status: AppointmentStatus;
   notes?: string;
   created_by: string;
+  total_amount?: number;
   cancelled_at?: Date;
   cancelled_by?: string;
   cancellation_reason?: string;
@@ -38,7 +39,6 @@ export interface AppointmentWithDetails extends Appointment {
   technician_name: string;
   technician_email: string;
   services?: AppointmentServiceInfo[];
-  total_amount?: number;
   total_duration?: number;
 }
 

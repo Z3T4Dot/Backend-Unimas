@@ -43,10 +43,9 @@ router.get(
   asyncHandler(appointmentController.getTechnicianAppointments)
 );
 
-// Get available time slots for a technician
+// Get available time slots for a technician (public endpoint - no auth required)
 router.get(
   '/available-slots/:technicianId',
-  authenticate,
   asyncHandler(appointmentController.getAvailableSlots)
 );
 
